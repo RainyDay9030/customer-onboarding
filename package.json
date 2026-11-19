@@ -17,6 +17,41 @@
   "cds": {
     "server": {
       "port": 4005
+    },
+    "requires": {
+      "auth": {
+        "kind": "mocked",
+        "users": {
+          "sales1": {
+            "password": "1234",
+            "roles": [
+              "SalesRep"
+            ]
+          },
+          "sales2": {
+            "password": "1234",
+            "roles": [
+              "SalesRep"
+            ]
+          },
+          "credit1": {
+            "password": "1234",
+            "roles": [
+              "CreditAnalyst"
+            ]
+          },
+          "master1": {
+            "password": "1234",
+            "roles": [
+              "MasterDataSteward"
+            ]
+          },
+          "guest": {
+            "password": "1234",
+            "roles": []
+          }
+        }
+      }
     }
   }
 }

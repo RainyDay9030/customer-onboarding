@@ -1,0 +1,80 @@
+# ============================================================================
+#  test/step2.http — 2단계: 역할별 서비스·권한·Draft
+#  사용자: sales1·sales2(영업), credit1(여신), master1(마스터), guest(역할 없음), 비밀번호 모두 1234
+#  순서: 서버를 새로 켠 뒤 위에서부터 차례로. 다음 단계 파일은 이 파일을 다 누른 뒤에 누릅니다.
+# ============================================================================
+
+@host = http://localhost:4005
+
+### 2-1 로그인 없이 호출 → 401
+GET {{host}}/odata/v4/request/CustomerRequests
+
+### 2-2 역할 없는 사용자 → 403
+GET {{host}}/odata/v4/request/CustomerRequests
+Authorization: Basic guest:1234
+
+### 2-3 sales1의 요청 목록 → 내 요청 3건만
+GET {{host}}/odata/v4/request/CustomerRequests?$select=requestNo,companyName,status_code,createdBy&$filter=IsActiveEntity eq true&$orderby=requestNo
+Authorization: Basic sales1:1234
+
+### 2-4 sales2의 요청 목록 → 내 요청 2건만
+GET {{host}}/odata/v4/request/CustomerRequests?$select=requestNo,companyName,status_code,createdBy&$filter=IsActiveEntity eq true&$orderby=requestNo
+Authorization: Basic sales2:1234
+
+### 2-5 sales1이 sales2의 요청(REQ-0003)을 열어 보려 함 → 404
+GET {{host}}/odata/v4/request/CustomerRequests(ID=a1000000-0000-4000-8000-000000000003,IsActiveEntity=true)
+Authorization: Basic sales1:1234
+
+### 2-6 여신 담당의 작업함 → 제출된 요청 4건 (NEW 제외)
+GET {{host}}/odata/v4/credit/CustomerRequests?$select=requestNo,companyName,status_code&$orderby=requestNo
+Authorization: Basic credit1:1234
+
+### 2-7 여신 담당이 영업 서비스에 접근 → 403
+GET {{host}}/odata/v4/request/CustomerRequests
+Authorization: Basic credit1:1234
+
+### 2-8 [Draft] 새 요청 임시 저장 시작 (status를 몰래 넣어도 무시됨)
+POST {{host}}/odata/v4/request/CustomerRequests
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{
+  "ID": "c3000000-0000-4000-8000-000000000001",
+  "companyName": "(주)하늘상사",
+  "status_code": "COMPLETED"
+}
+
+### 2-9 [Draft] 임시 저장본 이어서 입력 (PATCH)
+PATCH {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000001,IsActiveEntity=false)
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{
+  "bizRegNo": "1048612345",
+  "representative": "한하늘",
+  "businessType": "도소매",
+  "businessItem": "식자재",
+  "postalCode": "04524",
+  "address": "서울특별시 중구 세종대로 110",
+  "addressDetail": "3층",
+  "phone": "02-555-0606",
+  "salesOrg": "1000",
+  "distributionChannel": "20",
+  "division": "10",
+  "requestedCreditLimit": 40000000
+}
+
+### 2-10 [Draft] 남의 임시 저장본은 안 보임 → 404
+GET {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000001,IsActiveEntity=false)
+Authorization: Basic sales2:1234
+
+### 2-11 [Draft] 저장(활성화) — 임시 저장본이 정식 요청이 됨
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000001,IsActiveEntity=false)/RequestService.draftActivate
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{}
+
+### 2-12 저장된 요청 확인 → status_code는 NEW, createdBy는 sales1
+GET {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000001,IsActiveEntity=true)?$select=companyName,bizRegNo,status_code,createdBy
+Authorization: Basic sales1:1234
