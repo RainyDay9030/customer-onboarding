@@ -1,0 +1,25 @@
+node_modules/
+target/
+_out/
+gen/
+.cds/
+
+.cdsrc-private.json
+default-*.json
+*.sqlite
+
+# 비밀 정보 — 국세청 API 키 등은 .env에만 두고 절대 Git에 올리지 않음
+.env
+.env.*
+!.env.example
+
+# MTA
+mta_archives/
+*_mta_build_tmp
+*.mtar
+
+# Other
+.DS_Store
+
+# @cap-js/cds-typer
+@cds-models

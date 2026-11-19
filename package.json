@@ -1,0 +1,22 @@
+{
+  "name": "customer-onboarding",
+  "version": "1.0.0",
+  "description": "신규 거래처 등록 요청·승인 시스템 (SAP BTP CAP 확장 앱)",
+  "type": "module",
+  "dependencies": {
+    "@sap/cds": "^10"
+  },
+  "devDependencies": {
+    "@cap-js/sqlite": "^3"
+  },
+  "scripts": {
+    "start": "cds-serve",
+    "watch": "cds watch"
+  },
+  "private": true,
+  "cds": {
+    "server": {
+      "port": 4005
+    }
+  }
+}
