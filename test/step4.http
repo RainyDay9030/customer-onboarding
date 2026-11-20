@@ -1,0 +1,131 @@
+# ============================================================================
+#  test/step4.http — 4단계: 승인 흐름·처리 이력 (제출 → 여신 반려 → 수정·재제출 → 여신 확정 → 최종 승인)
+#  주인공: 2단계에서 만든 c3000000-…-001 (주)하늘상사 = REQ-0006
+#  순서: step2 → step3를 다 누른 뒤 위에서부터 차례로
+# ============================================================================
+
+@host = http://localhost:4005
+
+### 4-1 [영업] 제출 → 200, status_code CREDIT_REVIEW
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000001,IsActiveEntity=true)/RequestService.submit
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{}
+
+### 4-2 [영업] 한 번 더 제출 → 409 (이미 여신 검토 중)
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000001,IsActiveEntity=true)/RequestService.submit
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{}
+
+### 4-3 [여신] 사유 없이 반려 → 400 ASSERT_MANDATORY
+POST {{host}}/odata/v4/credit/CustomerRequests(c3000000-0000-4000-8000-000000000001)/CreditService.rejectCredit
+Authorization: Basic credit1:1234
+Content-Type: application/json
+
+{}
+
+### 4-4 [여신] 사유와 함께 반려 → 200, REJECTED
+POST {{host}}/odata/v4/credit/CustomerRequests(c3000000-0000-4000-8000-000000000001)/CreditService.rejectCredit
+Authorization: Basic credit1:1234
+Content-Type: application/json
+
+{
+  "reason": "희망 한도 과다 - 3천만원 이하로 재요청"
+}
+
+### 4-5 [영업] 반려 건 수정 시작 (Draft 편집) → 201
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000001,IsActiveEntity=true)/RequestService.draftEdit
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{
+  "PreserveChanges": true
+}
+
+### 4-6 [영업] 희망 한도를 3천만원으로 수정
+PATCH {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000001,IsActiveEntity=false)
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{
+  "requestedCreditLimit": 30000000
+}
+
+### 4-7 [영업] 저장 안 하고 제출 → 409 (임시 저장본이 남아 있음)
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000001,IsActiveEntity=true)/RequestService.submit
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{}
+
+### 4-8 [영업] 저장(활성화) → 200
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000001,IsActiveEntity=false)/RequestService.draftActivate
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{}
+
+### 4-9 [영업] 재제출 → 200, CREDIT_REVIEW (이력에는 RESUBMIT)
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000001,IsActiveEntity=true)/RequestService.submit
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{}
+
+### 4-10 [여신] 한도 2,500만원으로 확정 → 200, MASTER_REVIEW
+POST {{host}}/odata/v4/credit/CustomerRequests(c3000000-0000-4000-8000-000000000001)/CreditService.approveCredit
+Authorization: Basic credit1:1234
+Content-Type: application/json
+
+{
+  "approvedCreditLimit": 25000000,
+  "comment": "신규 거래처 기본 한도"
+}
+
+### 4-11 [영업] 승인 진행 중에 수정 시도 → 409
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000001,IsActiveEntity=true)/RequestService.draftEdit
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{
+  "PreserveChanges": true
+}
+
+### 4-12 [여신] 데이터를 직접 고치려 함 → 403 (액션으로만 처리 가능)
+PATCH {{host}}/odata/v4/credit/CustomerRequests(c3000000-0000-4000-8000-000000000001)
+Authorization: Basic credit1:1234
+Content-Type: application/json
+
+{
+  "approvedCreditLimit": 999999999
+}
+
+### 4-13 [영업] 최종 승인을 하려 함 → 403 (역할 없음)
+POST {{host}}/odata/v4/master/CustomerRequests(c3000000-0000-4000-8000-000000000001)/MasterDataService.approveMaster
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{}
+
+### 4-14 [마스터] 최종 승인 → 200, COMPLETED
+POST {{host}}/odata/v4/master/CustomerRequests(c3000000-0000-4000-8000-000000000001)/MasterDataService.approveMaster
+Authorization: Basic master1:1234
+Content-Type: application/json
+
+{}
+
+### 4-15 [영업] 처리 이력 확인 → 6줄 (CREATE, SUBMIT, CREDIT_REJECT, RESUBMIT, CREDIT_APPROVE, MASTER_APPROVE)
+GET {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000001,IsActiveEntity=true)?$select=requestNo,status_code,approvedCreditLimit&$expand=history($select=action,fromStatus_code,toStatus_code,comment,createdBy,createdAt;$orderby=createdAt)
+Authorization: Basic sales1:1234
+
+### 4-16 [마스터] 다른 건(REQ-0003 다온식자재) 최종 단계에서 반려 → 200, REJECTED
+POST {{host}}/odata/v4/master/CustomerRequests(a1000000-0000-4000-8000-000000000003)/MasterDataService.rejectMaster
+Authorization: Basic master1:1234
+Content-Type: application/json
+
+{
+  "reason": "주소와 사업자등록증 주소 불일치 - 확인 후 재요청"
+}

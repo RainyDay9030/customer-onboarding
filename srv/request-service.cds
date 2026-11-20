@@ -1,6 +1,6 @@
 // ============================================================================
 //  srv/request-service.cds — 영업사원용 "거래처 등록 요청" 서비스
-//  SAP 비유: MDG에서 요청자가 변경 요청(CR)을 만드는 화면. 내 요청만 보입니다.
+//  SAP 비유: MDG에서 요청자가 변경 요청(CR)을 만들고 제출하는 화면. 내 요청만 보입니다.
 //  주소: http://localhost:4005/odata/v4/request
 // ============================================================================
 using { onboarding as db } from '../db/schema';
@@ -11,7 +11,10 @@ service RequestService {
   // 임시 저장(Draft) 가능 + 내가 만든 요청만 보이고 고칠 수 있음
   @odata.draft.enabled
   @restrict: [{ grant: '*', where: 'createdBy = $user' }]
-  entity CustomerRequests as projection on db.CustomerRequests;
+  entity CustomerRequests as projection on db.CustomerRequests actions {
+    // 제출: 자동 검증 후 여신 검토로 넘김 (반려 건이면 재제출)
+    action submit() returns CustomerRequests;
+  };
 
   // 내 요청의 처리 이력만 조회
   @readonly

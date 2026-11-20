@@ -9,8 +9,13 @@ using { onboarding as db } from '../db/schema';
 @path    : '/odata/v4/master'
 service MasterDataService {
 
-  @readonly
-  entity CustomerRequests as projection on db.CustomerRequests where status.code <> 'NEW';
+  @restrict: [{ grant: ['READ', 'approveMaster', 'rejectMaster'] }]
+  entity CustomerRequests as projection on db.CustomerRequests where status.code <> 'NEW' actions {
+    // 최종 승인 → 거래처 마스터 생성
+    action approveMaster() returns CustomerRequests;
+    // 반려 → 영업사원에게 돌려보냄 (사유 필수)
+    action rejectMaster(reason : String(500) @mandatory) returns CustomerRequests;
+  };
 
   @readonly entity ProcessLogs   as projection on db.ProcessLogs;
   @readonly entity RequestStatus as projection on db.RequestStatus;

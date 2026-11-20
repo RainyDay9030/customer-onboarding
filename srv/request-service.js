@@ -1,10 +1,11 @@
 // ============================================================================
 //  srv/request-service.js — RequestService(영업사원)의 로직
 //  파일 이름이 srv/request-service.cds와 같아야 CAP가 자동으로 연결합니다.
-//  SAP 비유: MDG 변경 요청을 저장할 때 도는 검증 규칙(BRF+)
+//  SAP 비유: MDG 변경 요청을 저장할 때 도는 검증 규칙(BRF+) + 요청 제출
 // ============================================================================
 import cds from '@sap/cds'
 import { normalize, isValidFormat, isValidCheckDigit, format } from './utils/biz-reg-no.js'
+import { loadRequest, changeStatus, writeLog } from './utils/workflow.js'
 
 // 필수 입력 필드와 오류 메시지에 쓸 이름(조사 포함)
 const REQUIRED = {
@@ -23,17 +24,44 @@ export default class RequestService extends cds.ApplicationService {
     const { CustomerRequests } = this.entities
     const db = cds.entities('onboarding')
 
-    // 저장(SAVE = Draft 활성화) 때 자동 검증 — 하나라도 틀리면 저장되지 않습니다.
-    // 참고: 임시 저장(POST/PATCH) 중에는 CAP 기본 검사(길이·타입)만 돕니다.
-    this.before('SAVE', CustomerRequests, req => this.validate(req, db))
+    // ① 수정(EDIT)·삭제(DELETE)는 아직 제출 전(NEW)이거나 반려된(REJECTED) 요청만
+    this.before(['EDIT', 'DELETE'], CustomerRequests, async req => {
+      const ID = req.params[0]?.ID ?? req.params[0]
+      await loadRequest(req, ID, ['NEW', 'REJECTED'])
+    })
+
+    // ② 저장(SAVE = Draft 활성화) 때 자동 검증. 처음 저장이면 요청 번호를 매기고 이력을 남깁니다.
+    //    참고: 임시 저장(POST/PATCH) 중에는 CAP 기본 검사(길이·타입)만 돕니다.
+    this.before('SAVE', CustomerRequests, async req => {
+      await this.validate(req, db, req.data)
+      if (req.errors) return
+      if (!req.data.requestNo) {
+        req.data.requestNo = await this.nextRequestNo(db)
+        await writeLog(req.data.ID, 'CREATE', null, 'NEW')
+      }
+    })
+
+    // ③ 제출(submit) — 다시 한 번 자동 검증 후 여신 검토로 넘김. 반려 건이면 재제출(RESUBMIT)
+    this.on('submit', CustomerRequests, async req => {
+      const { ID } = req.params[0]
+      const r = await loadRequest(req, ID, ['NEW', 'REJECTED'])
+      const editing = await SELECT.one.from(CustomerRequests.drafts).columns('ID').where({ ID })
+      if (editing) return req.reject(409, '수정 중인 임시 저장본이 있습니다. 먼저 저장한 뒤 제출하세요.')
+
+      await this.validate(req, db, r)
+      if (req.errors) return req.reject(400, '자동 검증을 통과하지 못했습니다. 위 메시지를 확인하세요.')
+
+      const action = r.status_code === 'REJECTED' ? 'RESUBMIT' : 'SUBMIT'
+      await changeStatus(ID, action, r.status_code, 'CREDIT_REVIEW', null,
+        { rejectionReason: null, approvedCreditLimit: null })
+      return SELECT.one.from(db.CustomerRequests, ID)
+    })
 
     return super.init()
   }
 
   /** 자동 검증: 필수값 → 사업자번호 형식·체크디지트 → 희망 한도 → 중복 */
-  async validate (req, db) {
-    const d = req.data
-
+  async validate (req, db, d) {
     // 1) 필수값
     for (const [field, label] of Object.entries(REQUIRED)) {
       if (d[field] === null || d[field] === undefined || d[field] === '') {
@@ -65,5 +93,12 @@ export default class RequestService extends cds.ApplicationService {
         req.error({ status: 409, message: `이미 등록 요청된 사업자번호입니다: ${dup.requestNo} ${dup.companyName} (상태 ${dup.status_code})`, target: 'bizRegNo' })
       }
     }
+  }
+
+  /** 요청 번호 채번: REQ-0005 다음은 REQ-0006 (SAP의 번호 범위 SNRO에 해당) */
+  async nextRequestNo (db) {
+    const last = await SELECT.one.from(db.CustomerRequests).columns('max(requestNo) as maxNo')
+    const n = last?.maxNo ? Number(last.maxNo.slice(4)) + 1 : 1
+    return `REQ-${String(n).padStart(4, '0')}`
   }
 }
