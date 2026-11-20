@@ -1,0 +1,74 @@
+# ============================================================================
+#  test/step3.http — 3단계: 자동 검증 (저장할 때 필수값·형식·체크디지트·한도·중복 검사)
+#  순서: step2.http를 다 누른 뒤 위에서부터 차례로
+# ============================================================================
+
+@host = http://localhost:4005
+
+### 3-1 하이픈을 넣은 사업자번호 → 400 ASSERT_DATA_TYPE (String(10)보다 길어서 CAP 기본 검사가 막음)
+POST {{host}}/odata/v4/request/CustomerRequests
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{
+  "ID": "c3000000-0000-4000-8000-000000000002",
+  "companyName": "(주)바다유통",
+  "bizRegNo": "123-45-67890"
+}
+
+### 3-2 [Draft] 일부러 틀린 값으로 임시 저장 (체크디지트 틀린 번호, 한도 0, 필수값 누락) → 201
+POST {{host}}/odata/v4/request/CustomerRequests
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{
+  "ID": "c3000000-0000-4000-8000-000000000002",
+  "companyName": "(주)바다유통",
+  "bizRegNo": "1234567890",
+  "requestedCreditLimit": 0
+}
+
+### 3-3 저장 시도 → 400, 오류 메시지 7개(details)
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000002,IsActiveEntity=false)/RequestService.draftActivate
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{}
+
+### 3-4 [Draft] 고쳐 입력 — 단, 사업자번호를 기존 요청(REQ-0002 한결마트)과 같게
+PATCH {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000002,IsActiveEntity=false)
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{
+  "bizRegNo": "2140543210",
+  "representative": "서바다",
+  "address": "인천광역시 연수구 컨벤시아대로 165",
+  "salesOrg": "1000",
+  "distributionChannel": "20",
+  "division": "10",
+  "requestedCreditLimit": 30000000
+}
+
+### 3-5 저장 시도 → 409 중복 (REQ-0002 한결마트)
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000002,IsActiveEntity=false)/RequestService.draftActivate
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{}
+
+### 3-6 [Draft] 올바른 새 번호로 수정
+PATCH {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000002,IsActiveEntity=false)
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{
+  "bizRegNo": "2148651233"
+}
+
+### 3-7 저장 → 201 성공
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000002,IsActiveEntity=false)/RequestService.draftActivate
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{}
