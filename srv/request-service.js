@@ -1,11 +1,12 @@
 // ============================================================================
 //  srv/request-service.js — RequestService(영업사원)의 로직
 //  파일 이름이 srv/request-service.cds와 같아야 CAP가 자동으로 연결합니다.
-//  SAP 비유: MDG 변경 요청을 저장할 때 도는 검증 규칙(BRF+) + 요청 제출
+//  SAP 비유: MDG 변경 요청을 저장할 때 도는 검증 규칙(BRF+) + 요청 제출 + 외부 검증(국세청)
 // ============================================================================
 import cds from '@sap/cds'
 import { normalize, isValidFormat, isValidCheckDigit, format } from './utils/biz-reg-no.js'
 import { loadRequest, changeStatus, writeLog } from './utils/workflow.js'
+import { checkBusinessStatus } from './utils/nts-client.js'
 
 // 필수 입력 필드와 오류 메시지에 쓸 이름(조사 포함)
 const REQUIRED = {
@@ -41,7 +42,7 @@ export default class RequestService extends cds.ApplicationService {
       }
     })
 
-    // ③ 제출(submit) — 다시 한 번 자동 검증 후 여신 검토로 넘김. 반려 건이면 재제출(RESUBMIT)
+    // ③ 제출(submit) — 다시 한 번 자동 검증 + 국세청 상태 확인 후 여신 검토로 넘김. 반려 건이면 재제출(RESUBMIT)
     this.on('submit', CustomerRequests, async req => {
       const { ID } = req.params[0]
       const r = await loadRequest(req, ID, ['NEW', 'REJECTED'])
@@ -51,9 +52,25 @@ export default class RequestService extends cds.ApplicationService {
       await this.validate(req, db, r)
       if (req.errors) return req.reject(400, '자동 검증을 통과하지 못했습니다. 위 메시지를 확인하세요.')
 
+      // 국세청 상태조회: 계속사업자(01)만 통과. 휴업(02)·폐업(03)·미등록은 제출 불가
+      let nts
+      try {
+        nts = await checkBusinessStatus(r.bizRegNo)
+      } catch (e) {
+        return req.reject(503, `국세청 상태조회에 실패했습니다: ${e.message}`)
+      }
+      if (nts.b_stt_cd !== '01') {
+        return req.reject(400, `국세청 조회 결과 '${nts.b_stt || nts.tax_type}' 상태라 제출할 수 없습니다. (${format(r.bizRegNo)}, ${nts.mode})`)
+      }
+
       const action = r.status_code === 'REJECTED' ? 'RESUBMIT' : 'SUBMIT'
-      await changeStatus(ID, action, r.status_code, 'CREDIT_REVIEW', null,
-        { rejectionReason: null, approvedCreditLimit: null })
+      await changeStatus(ID, action, r.status_code, 'CREDIT_REVIEW', `국세청: ${nts.b_stt} (${nts.mode})`, {
+        rejectionReason: null,
+        approvedCreditLimit: null,
+        ntsStatusCode: nts.b_stt_cd,
+        ntsStatusText: nts.b_stt,
+        ntsCheckedAt: new Date().toISOString()
+      })
       return SELECT.one.from(db.CustomerRequests, ID)
     })
 

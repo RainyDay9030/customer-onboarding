@@ -1,0 +1,70 @@
+# ============================================================================
+#  test/step5.http — 5단계: 국세청 상태조회
+#  Mock: 3051234562 휴업, 4112345676 폐업, 5067890125 미등록, 그 외 계속
+#  순서: step2 → step3 → step4를 다 누른 뒤 위에서부터 차례로
+# ============================================================================
+
+@host = http://localhost:4005
+
+### 5-1 [Draft] 휴업 사업자 번호로 새 요청
+POST {{host}}/odata/v4/request/CustomerRequests
+Authorization: Basic sales2:1234
+Content-Type: application/json
+
+{
+  "ID": "c3000000-0000-4000-8000-000000000003",
+  "companyName": "별빛상회",
+  "bizRegNo": "3051234562",
+  "representative": "윤별빛",
+  "address": "대구광역시 중구 동성로 10",
+  "salesOrg": "1000",
+  "distributionChannel": "20",
+  "division": "10",
+  "requestedCreditLimit": 10000000
+}
+
+### 5-2 저장 → 201 (형식·체크디지트는 정상이라 저장은 됨)
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000003,IsActiveEntity=false)/RequestService.draftActivate
+Authorization: Basic sales2:1234
+Content-Type: application/json
+
+{}
+
+### 5-3 제출 → 400 "휴업자 상태라 제출할 수 없습니다"
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000003,IsActiveEntity=true)/RequestService.submit
+Authorization: Basic sales2:1234
+Content-Type: application/json
+
+{}
+
+### 5-4 [Draft] 번호를 고치려고 편집 시작 → 201
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000003,IsActiveEntity=true)/RequestService.draftEdit
+Authorization: Basic sales2:1234
+Content-Type: application/json
+
+{
+  "PreserveChanges": true
+}
+
+### 5-5 [Draft] 계속사업자 번호로 수정
+PATCH {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000003,IsActiveEntity=false)
+Authorization: Basic sales2:1234
+Content-Type: application/json
+
+{
+  "bizRegNo": "6081234568"
+}
+
+### 5-6 저장 → 200
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000003,IsActiveEntity=false)/RequestService.draftActivate
+Authorization: Basic sales2:1234
+Content-Type: application/json
+
+{}
+
+### 5-7 제출 → 200, ntsStatusCode 01 / ntsStatusText 계속사업자
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000003,IsActiveEntity=true)/RequestService.submit
+Authorization: Basic sales2:1234
+Content-Type: application/json
+
+{}
