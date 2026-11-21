@@ -1,0 +1,72 @@
+# ============================================================================
+#  test/step6.http — 6단계: dealer-order-atp 연동
+#  두 서버 모두 실행: 4004 dealer-order-atp, 4005 이 프로젝트
+#  참고: 6단계부터는 4-1·4-9·5-7(제출)과 4-14(최종 승인)도 dealer-order-atp를 부릅니다.
+#  순서: 두 서버를 새로 켠 뒤 step2 → step3 → step4 → step5 → step6
+# ============================================================================
+
+@host = http://localhost:4005
+@dealer = http://localhost:4004
+
+### 6-1 [연동 사용자] dealer-order-atp 고객 API 직접 조회 → 5건 (4-14에서 만든 1000500 (주)하늘상사 포함)
+GET {{dealer}}/odata/v4/customer-api/Customers?$select=customerNo,name,bizRegNo,creditLimit,createdBy&$orderby=customerNo
+Authorization: Basic onboarding-app:1234
+
+### 6-2 [사람 사용자 admin] 연동 API는 못 씀 → 403
+GET {{dealer}}/odata/v4/customer-api/Customers
+Authorization: Basic admin:1234
+
+### 6-3 [영업] 이미 거래처인 서울강남대리점의 사업자번호로 새 요청
+POST {{host}}/odata/v4/request/CustomerRequests
+Authorization: Basic sales2:1234
+Content-Type: application/json
+
+{
+  "ID": "c3000000-0000-4000-8000-000000000004",
+  "companyName": "강남식자재",
+  "bizRegNo": "2118111111",
+  "representative": "강남수",
+  "address": "서울특별시 강남구 강남대로 396",
+  "salesOrg": "1000",
+  "distributionChannel": "20",
+  "division": "10",
+  "requestedCreditLimit": 20000000
+}
+
+### 6-4 저장 → 201 (이 프로젝트 안에는 같은 번호의 요청이 없으므로 저장은 됨)
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000004,IsActiveEntity=false)/RequestService.draftActivate
+Authorization: Basic sales2:1234
+Content-Type: application/json
+
+{}
+
+### 6-5 제출 → 409 "이미 거래처로 등록된 사업자번호입니다: 고객번호 1000100 서울강남대리점"
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000004,IsActiveEntity=true)/RequestService.submit
+Authorization: Basic sales2:1234
+Content-Type: application/json
+
+{}
+
+### 6-6 [여신] 5단계의 별빛상회(REQ-0008) 한도 확정 → MASTER_REVIEW
+POST {{host}}/odata/v4/credit/CustomerRequests(c3000000-0000-4000-8000-000000000003)/CreditService.approveCredit
+Authorization: Basic credit1:1234
+Content-Type: application/json
+
+{
+  "approvedCreditLimit": 10000000
+}
+
+### 6-7 [마스터] 최종 승인 → 200, COMPLETED, createdCustomerNo 1000600
+POST {{host}}/odata/v4/master/CustomerRequests(c3000000-0000-4000-8000-000000000003)/MasterDataService.approveMaster
+Authorization: Basic master1:1234
+Content-Type: application/json
+
+{}
+
+### 6-8 [연동 사용자] dealer-order-atp에 실제로 생겼는지 → 1000600 별빛상회, createdBy onboarding-app
+GET {{dealer}}/odata/v4/customer-api/Customers?$select=customerNo,name,bizRegNo,salesOrg,distributionChannel,division,creditLimit,createdBy&$filter=customerNo eq '1000600'
+Authorization: Basic onboarding-app:1234
+
+### 6-9 [dealer-order-atp 관리자] 기존 관리자 서비스에서도 새 고객이 보임
+GET {{dealer}}/odata/v4/admin/Customers?$select=customerNo,name,creditLimit,availableCredit&$filter=customerNo ge '1000500'
+Authorization: Basic admin:1234

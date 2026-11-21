@@ -1,0 +1,246 @@
+{
+ "meta": {
+  "creator": "cds-dk 10.2.0"
+ },
+ "$version": "2.0",
+ "definitions": {
+  "CustomerApiService.Customers": {
+   "kind": "entity",
+   "@cds.external": true,
+   "@cds.persistence.skip": true,
+   "elements": {
+    "ID": {
+     "key": true,
+     "type": "cds.UUID",
+     "notNull": true,
+     "@Core.ComputedDefaultValue": true
+    },
+    "customerNo": {
+     "type": "cds.String",
+     "length": 10,
+     "@Core.Computed": true,
+     "@Common.FieldControl": {
+      "#": "Mandatory"
+     }
+    },
+    "name": {
+     "type": "cds.String",
+     "length": 80,
+     "@Common.FieldControl": {
+      "#": "Mandatory"
+     }
+    },
+    "bizRegNo": {
+     "type": "cds.String",
+     "length": 10
+    },
+    "salesOrg": {
+     "type": "cds.String",
+     "length": 4
+    },
+    "distributionChannel": {
+     "type": "cds.String",
+     "length": 2
+    },
+    "division": {
+     "type": "cds.String",
+     "length": 2
+    },
+    "creditLimit": {
+     "type": "cds.Decimal",
+     "precision": 15,
+     "scale": 2,
+     "default": {
+      "val": 0
+     },
+     "@Measures.ISOCurrency": {
+      "=": "currency_code"
+     },
+     "@Validation.Minimum": 0
+    },
+    "currency_code": {
+     "type": "cds.String",
+     "length": 3,
+     "@Common.Label": "Currency",
+     "@Common.ValueList.$Type": "Common.ValueListType",
+     "@Common.ValueList.Label": "Currency",
+     "@Common.ValueList.CollectionPath": "Currencies",
+     "@Common.ValueList.Parameters": [
+      {
+       "$Type": "Common.ValueListParameterInOut",
+       "LocalDataProperty": {
+        "=": "currency_code"
+       },
+       "ValueListProperty": "code"
+      },
+      {
+       "$Type": "Common.ValueListParameterDisplayOnly",
+       "ValueListProperty": "name"
+      }
+     ],
+     "doc": "Currency code as specified by ISO 4217"
+    },
+    "isBlocked": {
+     "type": "cds.Boolean",
+     "default": {
+      "val": false
+     }
+    },
+    "createdAt": {
+     "type": "cds.Timestamp",
+     "@odata.Precision": 7,
+     "@odata.Type": "Edm.DateTimeOffset",
+     "@UI.HiddenFilter": true,
+     "@UI.ExcludeFromNavigationContext": true,
+     "@Core.Immutable": true,
+     "@Core.Computed": true,
+     "@Common.Label": "Created On"
+    },
+    "createdBy": {
+     "type": "cds.String",
+     "length": 255,
+     "@UI.HiddenFilter": true,
+     "@UI.ExcludeFromNavigationContext": true,
+     "@Core.Immutable": true,
+     "@Core.Computed": true,
+     "doc": "User's unique ID",
+     "@Common.Label": "Created By"
+    },
+    "currency": {
+     "type": "cds.Association",
+     "target": "CustomerApiService.Currencies",
+     "cardinality": {
+      "max": 1
+     },
+     "on": [
+      {
+       "ref": [
+        "currency",
+        "code"
+       ]
+      },
+      "=",
+      {
+       "ref": [
+        "currency_code"
+       ]
+      }
+     ],
+     "@Common.Label": "Currency",
+     "doc": "Currency code as specified by ISO 4217"
+    }
+   }
+  },
+  "CustomerApiService.Currencies": {
+   "kind": "entity",
+   "@cds.external": true,
+   "@cds.persistence.skip": true,
+   "elements": {
+    "name": {
+     "type": "cds.String",
+     "length": 255,
+     "@Common.Label": "Name"
+    },
+    "descr": {
+     "type": "cds.String",
+     "length": 1000,
+     "@Common.Label": "Description"
+    },
+    "code": {
+     "key": true,
+     "type": "cds.String",
+     "length": 3,
+     "notNull": true,
+     "@Common.Text": {
+      "=": "name"
+     },
+     "@Common.Label": "Currency Code"
+    },
+    "symbol": {
+     "type": "cds.String",
+     "length": 5,
+     "@Common.Label": "Currency Symbol"
+    },
+    "minorUnit": {
+     "type": "cds.Integer",
+     "@Common.Label": "Currency Minor Unit Fractions"
+    },
+    "texts": {
+     "type": "cds.Composition",
+     "target": "CustomerApiService.Currencies_texts",
+     "cardinality": {
+      "max": "*"
+     },
+     "keys": []
+    },
+    "localized": {
+     "type": "cds.Association",
+     "target": "CustomerApiService.Currencies_texts",
+     "cardinality": {
+      "max": 1
+     },
+     "on": [
+      {
+       "ref": [
+        "localized",
+        "code"
+       ]
+      },
+      "=",
+      {
+       "ref": [
+        "code"
+       ]
+      }
+     ]
+    }
+   },
+   "@UI.Identification": [
+    {
+     "$Type": "UI.DataField",
+     "Value": {
+      "=": "name"
+     }
+    }
+   ]
+  },
+  "CustomerApiService.Currencies_texts": {
+   "kind": "entity",
+   "@cds.external": true,
+   "@cds.persistence.skip": true,
+   "elements": {
+    "locale": {
+     "key": true,
+     "type": "cds.String",
+     "length": 14,
+     "notNull": true,
+     "@Common.Label": "Language Code"
+    },
+    "name": {
+     "type": "cds.String",
+     "length": 255,
+     "@Common.Label": "Name"
+    },
+    "descr": {
+     "type": "cds.String",
+     "length": 1000,
+     "@Common.Label": "Description"
+    },
+    "code": {
+     "key": true,
+     "type": "cds.String",
+     "length": 3,
+     "notNull": true,
+     "@Common.Text": {
+      "=": "name"
+     },
+     "@Common.Label": "Currency Code"
+    }
+   }
+  },
+  "CustomerApiService": {
+   "kind": "service",
+   "@cds.external": true
+  }
+ }
+}

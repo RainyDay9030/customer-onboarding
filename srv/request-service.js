@@ -7,6 +7,7 @@ import cds from '@sap/cds'
 import { normalize, isValidFormat, isValidCheckDigit, format } from './utils/biz-reg-no.js'
 import { loadRequest, changeStatus, writeLog } from './utils/workflow.js'
 import { checkBusinessStatus } from './utils/nts-client.js'
+import { findCustomer } from './utils/customer-api.js'
 
 // 필수 입력 필드와 오류 메시지에 쓸 이름(조사 포함)
 const REQUIRED = {
@@ -20,9 +21,12 @@ const REQUIRED = {
   requestedCreditLimit: '희망 여신한도를'
 }
 
+// 첨부로 허용하는 파일 형식 (사업자등록증 스캔본)
+const ALLOWED_TYPES = ['application/pdf', 'image/jpeg', 'image/png']
+
 export default class RequestService extends cds.ApplicationService {
   init () {
-    const { CustomerRequests } = this.entities
+    const { CustomerRequests, RequestAttachments } = this.entities
     const db = cds.entities('onboarding')
 
     // ① 수정(EDIT)·삭제(DELETE)는 아직 제출 전(NEW)이거나 반려된(REJECTED) 요청만
@@ -40,9 +44,29 @@ export default class RequestService extends cds.ApplicationService {
         req.data.requestNo = await this.nextRequestNo(db)
         await writeLog(req.data.ID, 'CREATE', null, 'NEW')
       }
+      // 첨부 원본을 저장 직전에 읽어 둡니다 → 아래 after('SAVE')에서 사용 (7단계 우회책)
+      req.files = await this.readDraftFiles(RequestAttachments, req.data.ID)
     })
 
-    // ③ 제출(submit) — 다시 한 번 자동 검증 + 국세청 상태 확인 후 여신 검토로 넘김. 반려 건이면 재제출(RESUBMIT)
+    // 7단계 우회책: CAP 10.2 + SQLite에서 Draft를 저장(활성화)할 때 첨부 파일 끝 1~2바이트가
+    // 잘리는 현상을 검증 중 확인했습니다. 저장 직후 읽어 둔 원본으로 다시 덮어써서 바로잡습니다.
+    this.after('SAVE', CustomerRequests, async (_, req) => {
+      for (const f of req.files ?? []) {
+        await UPDATE(db.RequestAttachments, f.ID).with({ content: f.content })
+      }
+    })
+
+    // ③ 첨부파일: PDF·JPG·PNG만 허용 (7단계)
+    //    첨부 행을 만들 때(NEW)와 파일을 올릴 때(UPDATE: PUT .../content) 모두 형식을 검사합니다.
+    //    Fiori 화면은 빈 행을 먼저 만들고 나중에 파일을 올리므로, 형식이 아직 없으면 통과시킵니다.
+    this.before(['NEW', 'UPDATE'], RequestAttachments.drafts, req => {
+      const type = req.data.mediaType
+      if (type && !ALLOWED_TYPES.includes(type)) {
+        return req.reject(400, `첨부는 PDF·JPG·PNG만 가능합니다. (받은 형식: ${type})`, 'mediaType')
+      }
+    })
+
+    // ④ 제출(submit) — 자동 검증 + 기존 거래처 중복 + 국세청 상태 확인 후 여신 검토로. 반려 건이면 재제출(RESUBMIT)
     this.on('submit', CustomerRequests, async req => {
       const { ID } = req.params[0]
       const r = await loadRequest(req, ID, ['NEW', 'REJECTED'])
@@ -51,6 +75,12 @@ export default class RequestService extends cds.ApplicationService {
 
       await this.validate(req, db, r)
       if (req.errors) return req.reject(400, '자동 검증을 통과하지 못했습니다. 위 메시지를 확인하세요.')
+
+      // 기존 거래처(dealer-order-atp 고객 마스터)와 중복인지 확인
+      const existing = await findCustomer(req, r.bizRegNo)
+      if (existing) {
+        return req.reject(409, `이미 거래처로 등록된 사업자번호입니다: 고객번호 ${existing.customerNo} ${existing.name}`)
+      }
 
       // 국세청 상태조회: 계속사업자(01)만 통과. 휴업(02)·폐업(03)·미등록은 제출 불가
       let nts
@@ -110,6 +140,20 @@ export default class RequestService extends cds.ApplicationService {
         req.error({ status: 409, message: `이미 등록 요청된 사업자번호입니다: ${dup.requestNo} ${dup.companyName} (상태 ${dup.status_code})`, target: 'bizRegNo' })
       }
     }
+  }
+
+  /** Draft 첨부들의 파일 내용을 Buffer로 읽기 */
+  async readDraftFiles (RequestAttachments, requestID) {
+    const rows = await SELECT.from(RequestAttachments.drafts).columns('ID', 'content').where({ request_ID: requestID })
+    const files = []
+    for (const row of rows) {
+      if (!row.content) continue
+      const chunks = []
+      for await (const chunk of row.content) chunks.push(chunk)
+      const content = Buffer.concat(chunks)
+      if (content.length > 0) files.push({ ID: row.ID, content }) // 수정(EDIT) 때는 원본이 Draft로 복사되지 않아 비어 있음 → 건너뜀
+    }
+    return files
   }
 
   /** 요청 번호 채번: REQ-0005 다음은 REQ-0006 (SAP의 번호 범위 SNRO에 해당) */

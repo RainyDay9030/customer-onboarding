@@ -4,7 +4,10 @@
   "description": "신규 거래처 등록 요청·승인 시스템 (SAP BTP CAP 확장 앱)",
   "type": "module",
   "dependencies": {
-    "@sap/cds": "^10"
+    "@sap/cds": "^10",
+    "@sap-cloud-sdk/connectivity": "^4",
+    "@sap-cloud-sdk/http-client": "^4",
+    "@sap-cloud-sdk/resilience": "^4"
   },
   "devDependencies": {
     "@cap-js/sqlite": "^3"
@@ -50,6 +53,13 @@
             "password": "1234",
             "roles": []
           }
+        }
+      },
+      "CustomerApiService": {
+        "kind": "odata",
+        "model": "srv/external/CustomerApiService",
+        "credentials": {
+          "url": "http://localhost:4004/odata/v4/customer-api"
         }
       }
     }
