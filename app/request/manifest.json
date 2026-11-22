@@ -1,0 +1,111 @@
+{
+  "_version": "1.90.0",
+  "sap.app": {
+    "id": "onboarding.request",
+    "type": "application",
+    "applicationVersion": {
+      "version": "1.0.0"
+    },
+    "title": "거래처 등록 요청",
+    "description": "영업사원 — 신규 거래처 등록 요청·제출",
+    "dataSources": {
+      "mainService": {
+        "uri": "/odata/v4/request/",
+        "type": "OData",
+        "settings": {
+          "odataVersion": "4.0"
+        }
+      }
+    }
+  },
+  "sap.ui": {
+    "technology": "UI5",
+    "deviceTypes": {
+      "desktop": true,
+      "tablet": true,
+      "phone": true
+    }
+  },
+  "sap.ui5": {
+    "dependencies": {
+      "minUI5Version": "1.154.0",
+      "libs": {
+        "sap.m": {},
+        "sap.ui.core": {},
+        "sap.fe.templates": {}
+      }
+    },
+    "contentDensities": {
+      "compact": true,
+      "cozy": true
+    },
+    "models": {
+      "": {
+        "dataSource": "mainService",
+        "preload": true,
+        "settings": {
+          "operationMode": "Server",
+          "autoExpandSelect": true,
+          "earlyRequests": true
+        }
+      }
+    },
+    "routing": {
+      "routes": [
+        {
+          "pattern": ":?query:",
+          "name": "CustomerRequestsList",
+          "target": "CustomerRequestsList"
+        },
+        {
+          "pattern": "CustomerRequests({key}):?query:",
+          "name": "CustomerRequestsObjectPage",
+          "target": "CustomerRequestsObjectPage"
+        }
+      ],
+      "targets": {
+        "CustomerRequestsList": {
+          "type": "Component",
+          "id": "CustomerRequestsList",
+          "name": "sap.fe.templates.ListReport",
+          "options": {
+            "settings": {
+              "contextPath": "/CustomerRequests",
+              "variantManagement": "Page",
+              "initialLoad": "Enabled",
+              "navigation": {
+                "CustomerRequests": {
+                  "detail": {
+                    "route": "CustomerRequestsObjectPage"
+                  }
+                }
+              },
+              "controlConfiguration": {
+                "@com.sap.vocabularies.UI.v1.LineItem": {
+                  "tableSettings": {
+                    "type": "ResponsiveTable"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "CustomerRequestsObjectPage": {
+          "type": "Component",
+          "id": "CustomerRequestsObjectPage",
+          "name": "sap.fe.templates.ObjectPage",
+          "options": {
+            "settings": {
+              "contextPath": "/CustomerRequests",
+              "editableHeaderContent": false
+            }
+          }
+        }
+      }
+    }
+  },
+  "sap.fiori": {
+    "registrationIds": [],
+    "archeType": "transactional"
+  }
+}

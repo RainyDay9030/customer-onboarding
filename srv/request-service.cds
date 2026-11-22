@@ -34,4 +34,5 @@ annotate RequestService.CustomerRequests with {
   ntsCheckedAt        @readonly;
   rejectionReason     @readonly;
   createdCustomerNo   @readonly;
+  currency            @readonly;   // 통화는 KRW 고정 (8단계: 금액 입력칸을 단순하게)
 };
