@@ -17,6 +17,7 @@ service MasterDataService {
     action rejectMaster(reason : String(500) @mandatory) returns CustomerRequests;
   };
 
+  @readonly entity RequestAttachments as projection on db.RequestAttachments;  // 첨부는 보기·내려받기만
   @readonly entity ProcessLogs   as projection on db.ProcessLogs;
   @readonly entity RequestStatus as projection on db.RequestStatus;
 }

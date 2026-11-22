@@ -1,0 +1,85 @@
+# ============================================================================
+#  test/step7.http — 7단계: 첨부파일(사업자등록증) 업로드·다운로드
+#  준비: 아무 PDF 파일이나 test 폴더에 sample-bizreg.pdf 라는 이름으로 복사해 두세요.
+#  순서: 두 서버를 새로 켠 뒤 step2 → … → step6 → step7
+# ============================================================================
+
+@host = http://localhost:4005
+
+### 7-1 [Draft] 새 요청
+POST {{host}}/odata/v4/request/CustomerRequests
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{
+  "ID": "c3000000-0000-4000-8000-000000000005",
+  "companyName": "(주)구름물류",
+  "bizRegNo": "8123456784",
+  "representative": "구름이",
+  "address": "경기도 성남시 분당구 판교역로 166",
+  "salesOrg": "1000",
+  "distributionChannel": "20",
+  "division": "10",
+  "requestedCreditLimit": 15000000
+}
+
+### 7-2 [Draft] 허용되지 않는 형식(.exe) 첨부 → 400
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000005,IsActiveEntity=false)/attachments
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{
+  "fileName": "setup.exe",
+  "mediaType": "application/x-msdownload"
+}
+
+### 7-3 [Draft] 첨부 정보(파일 이름·형식) 먼저 만들기 → 201
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000005,IsActiveEntity=false)/attachments
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{
+  "ID": "d4000000-0000-4000-8000-000000000001",
+  "fileName": "사업자등록증.pdf",
+  "mediaType": "application/pdf"
+}
+
+### 7-4 [Draft] 파일 내용 올리기 → 204 (본문 = test/sample-bizreg.pdf 파일)
+PUT {{host}}/odata/v4/request/RequestAttachments(ID=d4000000-0000-4000-8000-000000000001,IsActiveEntity=false)/content
+Authorization: Basic sales1:1234
+Content-Type: application/pdf
+
+< ./sample-bizreg.pdf
+
+### 7-5 저장(활성화) → 201
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000005,IsActiveEntity=false)/RequestService.draftActivate
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{}
+
+### 7-6 첨부 목록 → 1건 (사업자등록증.pdf, application/pdf)
+GET {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000005,IsActiveEntity=true)?$select=requestNo,companyName&$expand=attachments($select=fileName,mediaType,createdBy)
+Authorization: Basic sales1:1234
+
+### 7-7 [영업] 내려받기 → 200, Content-Type application/pdf, 올린 파일과 같은 크기
+GET {{host}}/odata/v4/request/RequestAttachments(ID=d4000000-0000-4000-8000-000000000001,IsActiveEntity=true)/content
+Authorization: Basic sales1:1234
+
+### 7-8 [영업] 제출 → 200, CREDIT_REVIEW
+POST {{host}}/odata/v4/request/CustomerRequests(ID=c3000000-0000-4000-8000-000000000005,IsActiveEntity=true)/RequestService.submit
+Authorization: Basic sales1:1234
+Content-Type: application/json
+
+{}
+
+### 7-9 [여신] 검토하면서 사업자등록증 내려받기 → 200
+GET {{host}}/odata/v4/credit/RequestAttachments(d4000000-0000-4000-8000-000000000001)/content
+Authorization: Basic credit1:1234
+
+### 7-10 [여신] 첨부를 바꿔치기하려 함 → 405 (보기만 가능)
+PUT {{host}}/odata/v4/credit/RequestAttachments(d4000000-0000-4000-8000-000000000001)/content
+Authorization: Basic credit1:1234
+Content-Type: application/pdf
+
+< ./sample-bizreg.pdf
